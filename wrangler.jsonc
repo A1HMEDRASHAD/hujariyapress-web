@@ -1,0 +1,13 @@
+{
+  "name": "hujariyapress-web",
+  "main": "worker.js",
+  "compatibility_date": "2025-10-01",
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "SITE_ORIGIN": "https://hujariyapress.rawi-ye.com",
+    "FIREBASE_PROJECT_ID": "rawi-01"
+  }
+}
