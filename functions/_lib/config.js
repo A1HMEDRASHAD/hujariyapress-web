@@ -1,6 +1,6 @@
 // =============================================================================
-// الإعدادات المركزية لموقع «حجرية برس» العام — Cloudflare Pages Edge SSR
-// متوافق 100% مع قاعدة بيانات استوديو حجرية برس (Firestore + Cloudflare R2)
+// الإعدادات المركزية لموقع «حجرية برس» العام — Cloudflare Workers / Pages Edge SSR
+// مصدر الحقيقة الموحّد للهوية، الأقسام، قنوات التواصل الرسمية، وحسابات المنصات
 // =============================================================================
 
 export const SITE_DEFAULTS = Object.freeze({
@@ -13,10 +13,90 @@ export const SITE_DEFAULTS = Object.freeze({
   language: 'ar',
   locale: 'ar_YE',
   themeColor: '#be123c',
+  twitterHandle: '@hujariyapress',
   defaultAuthorName: 'حجرية برس',
   defaultLogoPath: '/assets/img/logo-mark.svg',
   defaultOgImagePath: '/assets/img/og-default.svg',
 });
+
+/**
+ * قنوات التواصل الرسمية المعتمدة لغرفة الأخبار والإعلانات (ماسنجر + إنستغرام + بريد فقط).
+ */
+export const OFFICIAL_CONTACT = Object.freeze({
+  email: 'hujariyapress@gmail.com',
+  messengerUrl: 'https://m.me/hujariyapress.yem',
+  messengerHandle: 'hujariyapress.yem',
+  instagramUrl: 'https://www.instagram.com/hujariyapress',
+  instagramHandle: '@hujariyapress',
+  policyNotice:
+    'نستقبل الأخبار، طلبات التصحيح وحق الرد، والاستفسارات الإعلانية عبر فيسبوك ماسنجر، إنستغرام، والبريد الإلكتروني فقط.',
+});
+
+/**
+ * قائمة منصات التواصل الاجتماعي الرسمية القابلة للضغط المباشر والمستخدمة في sameAs.
+ */
+export const OFFICIAL_SOCIALS = Object.freeze([
+  {
+    id: 'facebook',
+    name: 'فيسبوك',
+    handle: 'hujariyapress.yem',
+    role: 'الأخبار والتغطيات والتواصل عبر ماسنجر',
+    url: 'https://www.facebook.com/hujariyapress.yem',
+    icon: 'facebook',
+    accent: '#1877f2',
+    includeInSameAs: true,
+  },
+  {
+    id: 'whatsapp',
+    name: 'قناة واتساب',
+    handle: 'قناة حجرية برس',
+    role: 'تنبيهات الأخبار العاجلة (للمتابعة فقط)',
+    url: 'https://whatsapp.com/channel/0029VbABZYxICVffSHDb2c2V',
+    icon: 'whatsapp',
+    accent: '#16a34a',
+    includeInSameAs: false,
+  },
+  {
+    id: 'telegram',
+    name: 'تليجرام',
+    handle: '@hujariyapress_ye',
+    role: 'النشرة الفورية والأرشيف السريع',
+    url: 'https://t.me/hujariyapress_ye',
+    icon: 'telegram',
+    accent: '#0284c7',
+    includeInSameAs: true,
+  },
+  {
+    id: 'instagram',
+    name: 'إنستغرام',
+    handle: '@hujariyapress',
+    role: 'البطاقات الإخبارية والرسائل المباشرة',
+    url: 'https://www.instagram.com/hujariyapress',
+    icon: 'instagram',
+    accent: '#db2777',
+    includeInSameAs: true,
+  },
+  {
+    id: 'x',
+    name: 'منصة X',
+    handle: '@hujariyapress',
+    role: 'متابعة التطورات العاجلة لحظة بلحظة',
+    url: 'https://x.com/hujariyapress',
+    icon: 'x-social',
+    accent: '#111827',
+    includeInSameAs: true,
+  },
+  {
+    id: 'tiktok',
+    name: 'تيك توك',
+    handle: '@hujariyapress',
+    role: 'المقاطع الإخبارية والتقارير المصوّرة',
+    url: 'https://www.tiktok.com/@hujariyapress',
+    icon: 'tiktok',
+    accent: '#18121a',
+    includeInSameAs: true,
+  },
+]);
 
 export const DEFAULT_SECTIONS = Object.freeze([
   { id: 'local', name: 'أخبار محلية', icon: 'map-pin', visible: true, order: 0 },
@@ -57,12 +137,47 @@ export const INSTITUTIONAL_PAGES = Object.freeze({
   contact: {
     slug: 'contact',
     title: 'اتصل بنا',
-    description: 'قنوات التواصل الرسمية مع غرفة أخبار وإدارة تحرير حجرية برس.',
+    description:
+      'قنوات التواصل الرسمية وطلبات الإعلان ومنصات المتابعة المعتمدة لمنصة حجرية برس.',
   },
 });
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 /**
- * استخراج إعدادات البيئة الحالية من Cloudflare Pages مع قيم احتياطية آمنة.
+ * استخراج البريد الإلكتروني المعتمد للتواصل والإعلانات:
+ * يقبل البريد تلقائياً حتى لو تم إدخاله في خانة التواصل داخل إعدادات الإعلانات بالاستوديو.
+ */
+export function resolveContactEmail(adsConfig = null) {
+  const candidates = [
+    adsConfig?.contactEmail,
+    adsConfig?.contactWhatsApp,
+    OFFICIAL_CONTACT.email,
+  ];
+  for (const raw of candidates) {
+    const cleaned = String(raw || '').trim();
+    if (cleaned && EMAIL_PATTERN.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return OFFICIAL_CONTACT.email;
+}
+
+/**
+ * إنشاء رابط بريد إلكتروني مباشر (mailto:) مع عنوان ونص مبدئي منظّم.
+ */
+export function buildMailtoHref(email, subject = '', body = '') {
+  const safeEmail = EMAIL_PATTERN.test(String(email || '').trim())
+    ? String(email).trim()
+    : OFFICIAL_CONTACT.email;
+  const parts = [];
+  if (subject) parts.push(`subject=${encodeURIComponent(subject)}`);
+  if (body) parts.push(`body=${encodeURIComponent(body)}`);
+  return parts.length > 0 ? `mailto:${safeEmail}?${parts.join('&')}` : `mailto:${safeEmail}`;
+}
+
+/**
+ * استخراج إعدادات البيئة الحالية مع تحصين النطاق الرسمي ضد روابط pages.dev و workers.dev.
  */
 export function resolveRuntimeConfig(env = {}, requestUrl = '') {
   let derivedOrigin = SITE_DEFAULTS.defaultOrigin;
@@ -71,7 +186,7 @@ export function resolveRuntimeConfig(env = {}, requestUrl = '') {
   } else if (requestUrl) {
     try {
       const parsed = new URL(requestUrl);
-      if (parsed.hostname && !/pages\.dev$/i.test(parsed.hostname)) {
+      if (parsed.hostname && !/(?:pages|workers)\.dev$/i.test(parsed.hostname)) {
         derivedOrigin = parsed.origin;
       }
     } catch {
