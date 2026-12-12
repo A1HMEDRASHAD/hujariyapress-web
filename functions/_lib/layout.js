@@ -1,13 +1,17 @@
 // =============================================================================
 // القالب المؤسسي الموحّد ومحرك SEO / JSON-LD — موقع «حجرية برس» (Edge SSR)
 // ترويسة زجاجية نهارية + شريط طوارئ وعاجل + حقن خطوط R2 + أيقونات SVG فورية
-// مصمّم لأعلى معايير Core Web Vitals و Google Discover و Google News
+// + روابط المنصات الرسمية القابلة للضغط + sameAs و ContactPoint لـ Google News
 // =============================================================================
 
 import {
   INSTITUTIONAL_PAGES,
+  OFFICIAL_CONTACT,
+  OFFICIAL_SOCIALS,
   SITE_DEFAULTS,
   buildAbsoluteUrl,
+  buildMailtoHref,
+  resolveContactEmail,
 } from './config.js';
 import { escapeHtmlBasic } from './data.js';
 
@@ -67,6 +71,22 @@ const SVG_PATHS = Object.freeze({
     '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
   home:
     '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  mail:
+    '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+  facebook:
+    '<path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/>',
+  messenger:
+    '<path d="M12 2C6.48 2 2 6.15 2 11.27c0 2.9 1.44 5.5 3.7 7.21V22l3.38-1.86c.92.25 1.9.39 2.92.39 5.52 0 10-4.15 10-9.26S17.52 2 12 2z"/><path d="m8 14 3-3.5 2 2L16 9"/>',
+  instagram:
+    '<rect width="20" height="20" x="2" y="2" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>',
+  whatsapp:
+    '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/><path d="M9.5 8.8c.2-.3.5-.3.7 0l.9 1.4c.1.2.1.5-.1.7l-.5.5c.6 1.1 1.5 2 2.6 2.6l.5-.5c.2-.2.5-.2.7-.1l1.4.9c.3.2.3.5 0 .7-.5.5-1.3.7-2 .5-2.1-.6-4.1-2.6-4.7-4.7-.2-.7 0-1.5.5-2z"/>',
+  telegram:
+    '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  'x-social':
+    '<path d="M4 4l11.733 16h4.267l-11.733-16z"/><path d="M4 20l6.768-6.768m2.46-2.46L20 4"/>',
+  tiktok:
+    '<path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5"/>',
 });
 
 export function svgIcon(name, className = 'hp-ico') {
@@ -173,8 +193,41 @@ function buildCustomFontsHeadHtml(fonts = []) {
   return tags.join('\n');
 }
 
+/**
+ * شريط أيقونات المنصات الرسمية القابلة للضغط المباشر (للتذييل ودرج الجوال).
+ */
+function buildSocialIconsRowHtml(contactEmail, { compact = false } = {}) {
+  const size = compact ? '34px' : '38px';
+  const radius = compact ? '10px' : '12px';
+  const btnStyle = `display:inline-flex;align-items:center;justify-content:center;width:${size};height:${size};border-radius:${radius};background:var(--hp-bg);border:1px solid var(--hp-border-strong);color:var(--hp-ink-2);transition:transform .18s ease,border-color .18s ease,color .18s ease;`;
+  const mailHref = buildMailtoHref(contactEmail, `تواصل مع ${SITE_DEFAULTS.brandName}`);
+
+  return `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" aria-label="حسابات حجرية برس الرسمية">
+      ${OFFICIAL_SOCIALS.map(
+        (item) => `
+          <a
+            href="${escapeHtmlBasic(item.url)}"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="${escapeHtmlBasic(item.name)}"
+            title="${escapeHtmlBasic(`${item.name} — ${item.handle}`)}"
+            style="${btnStyle}"
+          >${svgIcon(item.icon, 'hp-ico hp-ico-sm')}</a>
+        `
+      ).join('')}
+      <a
+        href="${escapeHtmlBasic(mailHref)}"
+        aria-label="البريد الإلكتروني الرسمي"
+        title="${escapeHtmlBasic(contactEmail)}"
+        style="${btnStyle}"
+      >${svgIcon('mail', 'hp-ico hp-ico-sm')}</a>
+    </div>
+  `;
+}
+
 // =============================================================================
-// 4. مكونات البطاقات المشتركة (مقال قياسي، سطر عاجل، مساحة إعلان)
+// 4. مكونات البطاقات المشتركة (مقال قياسي، مساحة إعلان عبر البريد الإلكتروني)
 // =============================================================================
 
 export function renderPostCard(post, { variant = 'standard', showExcerpt = true, eagerImg = false } = {}) {
@@ -240,10 +293,12 @@ export function renderAdSlot(adsConfig, slotType = 'header') {
   if (slotType === 'header' && !adsConfig.headerSlotEnabled) return '';
   if (slotType === 'article' && !adsConfig.articleSlotEnabled) return '';
 
-  const waDigits = String(adsConfig.contactWhatsApp || '').replace(/[^\d]/g, '');
-  const waHref = waDigits
-    ? `https://wa.me/${waDigits}?text=${encodeURIComponent('مرحباً، أرغب في الاستفسار عن مساحات الإعلان في حجرية برس.')}`
-    : '/page/contact';
+  const contactEmail = resolveContactEmail(adsConfig);
+  const adMailHref = buildMailtoHref(
+    contactEmail,
+    'استفسار عن الإعلان والرعاية — حجرية برس',
+    'مرحباً فريق حجرية برس، أرغب في الاستفسار عن مساحات الإعلان والرعاية على المنصة.'
+  );
 
   return `
     <aside class="hp-ad-slot is-${escapeHtmlBasic(slotType)}" aria-label="${escapeHtmlBasic(
@@ -254,9 +309,10 @@ export function renderAdSlot(adsConfig, slotType = 'header') {
         <p class="hp-ad-copy">مساحة مخصّصة للرعاية والإعلان المؤسسي على منصة حجرية برس</p>
         <a
           class="hp-ad-cta"
-          href="${escapeHtmlBasic(waHref)}"
-          ${waDigits ? 'target="_blank" rel="noopener noreferrer"' : ''}
+          href="${escapeHtmlBasic(adMailHref)}"
+          aria-label="أعلن معنا عبر البريد الإلكتروني"
         >
+          ${svgIcon('mail', 'hp-ico hp-ico-xs')}
           <span>أعلن معنا</span>
           ${svgIcon('arrow-left', 'hp-ico hp-ico-xs')}
         </a>
@@ -321,7 +377,13 @@ function buildBreakingTickerHtml(breakingPosts = []) {
   `;
 }
 
-function buildHeaderHtml({ settings, currentNav = 'home', activeLiveCount = 0, breakingPosts = [] }) {
+function buildHeaderHtml({
+  settings,
+  contactEmail,
+  currentNav = 'home',
+  activeLiveCount = 0,
+  breakingPosts = [],
+}) {
   const brand = settings.branding;
   const sections = settings.visibleSections || [];
   const logoSrc = brand.publicLogoUrl || SITE_DEFAULTS.defaultLogoPath;
@@ -503,6 +565,11 @@ function buildHeaderHtml({ settings, currentNav = 'home', activeLiveCount = 0, b
               )
               .join('')}
           </div>
+
+          <div class="hp-drawer-group-title">تابعنا وتواصل معنا</div>
+          <div style="padding:4px 2px 10px;">
+            ${buildSocialIconsRowHtml(contactEmail, { compact: true })}
+          </div>
         </div>
       </div>
     </div>
@@ -543,7 +610,7 @@ function buildHeaderHtml({ settings, currentNav = 'home', activeLiveCount = 0, b
   `;
 }
 
-function buildFooterHtml({ settings }) {
+function buildFooterHtml({ settings, contactEmail }) {
   const brand = settings.branding;
   const sections = settings.visibleSections || [];
   const year = new Date().getFullYear();
@@ -563,6 +630,7 @@ function buildFooterHtml({ settings }) {
             <strong>${escapeHtmlBasic(brand.brandName)}</strong>
           </div>
           <p class="hp-footer-desc">${escapeHtmlBasic(SITE_DEFAULTS.description)}</p>
+          ${buildSocialIconsRowHtml(contactEmail)}
           <div class="hp-footer-feeds">
             <a href="/rss.xml">${svgIcon('rss', 'hp-ico hp-ico-xs')}<span>خلاصة RSS</span></a>
             <a href="/sitemap.xml">خريطة الموقع</a>
@@ -613,7 +681,9 @@ function buildFooterHtml({ settings }) {
       <div class="hp-footer-bottom">
         <div class="hp-container hp-footer-bottom-inner">
           <span>© ${year} ${escapeHtmlBasic(brand.brandName)} — جميع الحقوق محفوظة.</span>
-          <span>منصة صحفية مستقلة</span>
+          <a dir="ltr" href="${escapeHtmlBasic(buildMailtoHref(contactEmail))}" style="color:inherit;">
+            ${escapeHtmlBasic(contactEmail)}
+          </a>
         </div>
       </div>
     </footer>
@@ -644,9 +714,12 @@ export function renderHtmlDocument({
   contentHtml = '',
 }) {
   const brandName = settings.branding?.brandName || SITE_DEFAULTS.brandName;
-  const fullTitle = title ? `${title} | ${brandName}` : `${brandName} — ${settings.branding?.tagline || SITE_DEFAULTS.tagline}`;
+  const fullTitle = title
+    ? `${title} | ${brandName}`
+    : `${brandName} — ${settings.branding?.tagline || SITE_DEFAULTS.tagline}`;
   const cleanDesc = String(description || SITE_DEFAULTS.description).trim().slice(0, 260);
   const canonicalUrl = buildAbsoluteUrl(origin, path);
+  const contactEmail = resolveContactEmail(settings.ads);
   const resolvedOgImage =
     ogImage && /^https?:\/\//i.test(ogImage)
       ? ogImage
@@ -660,6 +733,8 @@ export function renderHtmlDocument({
     ? 'noindex, follow'
     : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 
+  const sameAsUrls = OFFICIAL_SOCIALS.filter((s) => s.includeInSameAs).map((s) => s.url);
+
   // بناء الرسم البياني الدلالي (Schema.org JSON-LD @graph)
   const graph = [
     {
@@ -667,11 +742,29 @@ export function renderHtmlDocument({
       '@id': `${origin}/#organization`,
       name: brandName,
       url: origin,
+      email: contactEmail,
+      sameAs: sameAsUrls,
       logo: {
         '@type': 'ImageObject',
         url: resolvedLogo,
       },
       publishingPrinciples: buildAbsoluteUrl(origin, '/page/editorial-policy'),
+      contactPoint: [
+        {
+          '@type': 'ContactPoint',
+          contactType: 'editorial',
+          email: contactEmail,
+          url: buildAbsoluteUrl(origin, '/page/contact'),
+          availableLanguage: ['ar'],
+        },
+        {
+          '@type': 'ContactPoint',
+          contactType: 'advertising',
+          email: contactEmail,
+          url: buildAbsoluteUrl(origin, '/page/contact#ads-contact'),
+          availableLanguage: ['ar'],
+        },
+      ],
     },
     {
       '@type': 'WebSite',
@@ -752,6 +845,7 @@ export function renderHtmlDocument({
   ${articleMetaTags.join('\n  ')}
 
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:site" content="${escapeHtmlBasic(SITE_DEFAULTS.twitterHandle)}">
   <meta name="twitter:title" content="${escapeHtmlBasic(title || brandName)}">
   <meta name="twitter:description" content="${escapeHtmlBasic(cleanDesc)}">
   <meta name="twitter:image" content="${escapeHtmlBasic(resolvedOgImage)}">
@@ -771,13 +865,13 @@ export function renderHtmlDocument({
   ${showReadingProgress ? '<div class="hp-reading-progress" data-hp-progress aria-hidden="true"></div>' : ''}
   <a class="hp-skip-link" href="#main-content">الانتقال إلى المحتوى</a>
 
-  ${buildHeaderHtml({ settings, currentNav, activeLiveCount, breakingPosts })}
+  ${buildHeaderHtml({ settings, contactEmail, currentNav, activeLiveCount, breakingPosts })}
 
   <main id="main-content" class="hp-main">
     ${contentHtml}
   </main>
 
-  ${buildFooterHtml({ settings })}
+  ${buildFooterHtml({ settings, contactEmail })}
 
   <div class="hp-lightbox" data-hp-lightbox hidden role="dialog" aria-modal="true" aria-label="عرض الصورة">
     <button type="button" class="hp-lightbox-close" data-hp-lightbox-close aria-label="إغلاق الصورة">
@@ -791,6 +885,13 @@ export function renderHtmlDocument({
 
   <div class="hp-toast" data-hp-toast role="status" aria-live="polite" hidden></div>
   <script src="/assets/js/site.js" defer></script>
+  <script
+    src="/assets/js/social-hub.js"
+    defer
+    data-hp-contact-email="${escapeHtmlBasic(contactEmail)}"
+    data-hp-messenger-url="${escapeHtmlBasic(OFFICIAL_CONTACT.messengerUrl)}"
+    data-hp-instagram-url="${escapeHtmlBasic(OFFICIAL_CONTACT.instagramUrl)}"
+  ></script>
 </body>
 </html>`;
 }
