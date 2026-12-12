@@ -1,14 +1,18 @@
 // =============================================================================
-// الصفحات المؤسسية الأربع — موقع «حجرية برس» (Cloudflare Pages Edge SSR)
+// الصفحات المؤسسية الأربع — موقع «حجرية برس» (Cloudflare Workers / Pages Edge SSR)
 // المسارات: /page/about | /page/editorial-policy | /page/privacy | /page/contact
-// متوافقة مع متطلبات الشفافية في Google News + وسوم AboutPage / ContactPage JSON-LD
+// بيانات حقيقية 100% + قنوات التواصل والإعلانات المعتمدة + بطاقات المنصات الرسمية
 // =============================================================================
 
 import {
   CACHE_TTLS,
   INSTITUTIONAL_PAGES,
+  OFFICIAL_CONTACT,
+  OFFICIAL_SOCIALS,
   SITE_DEFAULTS,
   buildAbsoluteUrl,
+  buildMailtoHref,
+  resolveContactEmail,
   resolveRuntimeConfig,
 } from '../_lib/config.js';
 import {
@@ -27,7 +31,7 @@ import {
 } from '../_lib/layout.js';
 
 // =============================================================================
-// 1. أدوات مساعدة للمسار وتنظيف رقم التواصل
+// 1. أدوات مساعدة للمسار
 // =============================================================================
 
 function safeDecode(raw = '') {
@@ -38,15 +42,11 @@ function safeDecode(raw = '') {
   }
 }
 
-function normalizeWhatsAppDigits(raw = '') {
-  return String(raw || '').replace(/[^\d]/g, '');
-}
-
 // =============================================================================
-// 2. محتوى كل صفحة مؤسسية بصياغة صحفية احترافية متكاملة
+// 2. محتوى الصفحات المؤسسية الأربع
 // =============================================================================
 
-function buildAboutBodyHtml({ brandName, tagline, stats, origin }) {
+function buildAboutBodyHtml({ brandName, stats, origin }) {
   return `
     <p>
       <strong>${escapeHtmlBasic(brandName)}</strong> منصة إخبارية وصحفية مستقلة تُعنى بتغطية أخبار الحجرية وتعز واليمن عموماً، وتسعى إلى تقديم خدمة إخبارية دقيقة وسريعة وموثّقة تجمع بين التغطية الميدانية المباشرة والتحليل الرصين وملفات القضايا الممتدة.
@@ -82,15 +82,15 @@ function buildAboutBodyHtml({ brandName, tagline, stats, origin }) {
 
     <h2>المساءلة والشفافية</h2>
     <p>
-      تخضع جميع المواد المنشورة على نطاق <strong>${escapeHtmlBasic(origin)}</strong> لميثاقنا التحريري المعلن، ونرحّب دائماً بملاحظات القراء والجهات المعنية وطلبات التصحيح وحق الرد عبر قنوات التواصل الرسمية.
+      تخضع جميع المواد المنشورة على نطاق <strong>${escapeHtmlBasic(origin)}</strong> لميثاقنا التحريري المعلن، ونرحّب دائماً بملاحظات القراء والجهات المعنية وطلبات التصحيح وحق الرد عبر <a href="/page/contact">قنوات التواصل الرسمية</a>.
     </p>
 
     <div class="hp-state-actions" style="justify-content:flex-start;margin-top:8px;">
-      <a class="hp-btn-primary" href="/page/editorial-policy">
+      <a class="hp-btn-primary" style="text-decoration:none;" href="/page/editorial-policy">
         ${svgIcon('book-open', 'hp-ico hp-ico-sm')}
         <span>السياسة التحريرية ومعايير التحقق</span>
       </a>
-      <a class="hp-btn-soft" href="/writers">
+      <a class="hp-btn-soft" style="text-decoration:none;" href="/writers">
         ${svgIcon('feather', 'hp-ico hp-ico-sm')}
         <span>تعرّف على أقلام ${escapeHtmlBasic(brandName)}</span>
       </a>
@@ -160,93 +160,217 @@ function buildPrivacyBodyHtml({ brandName, origin }) {
       تُعامل جميع الرسائل والبلاغات والوثائق التي تُرسل إلى غرفة الأخبار عبر قنوات التواصل الرسمية بسرية تامة، ولا تُشارَك بيانات المرسلين مع أي طرف ثالث إلا بموافقتهم الصريحة أو بموجب التزام قانوني ملزم.
     </p>
 
-    <h2>4. الروابط الخارجية والمحتوى المضمّن</h2>
+    <h2>4. الروابط الخارجية ومنصات التواصل</h2>
     <p>
-      قد تتضمن بعض التقارير روابط لمصادر رسمية أو منصات خارجية (مثل مشاركة الخبر عبر واتساب أو منصة X). وتخضع تلك المواقع لسياسات الخصوصية الخاصة بها ولا تتحمّل <strong>${escapeHtmlBasic(brandName)}</strong> مسؤولية ممارساتها.
+      تتضمن المنصة روابط لحساباتنا الرسمية على منصات التواصل الاجتماعي وللمصادر الخارجية. تخضع تلك المنصات لسياسات الخصوصية الخاصة بها ولا تتحمّل <strong>${escapeHtmlBasic(brandName)}</strong> مسؤولية ممارساتها.
     </p>
 
     <h2>5. تحديثات سياسة الخصوصية</h2>
     <p>
-      قد نقوم بتحديث هذه السياسة مستقبلاً عند إضافة ميزات جديدة (مثل إشعارات الأخبار العاجلة الاختيارية)، وسيُنشَر أي تعديل في هذه الصفحة بوضوح. للاستفسار حول الخصوصية يمكنك التواصل معنا عبر صفحة <a href="/page/contact">اتصل بنا</a>.
+      قد نقوم بتحديث هذه السياسة مستقبلاً عند إضافة ميزات جديدة، وسيُنشَر أي تعديل في هذه الصفحة بوضوح. للاستفسار حول الخصوصية يمكنك التواصل معنا عبر صفحة <a href="/page/contact">اتصل بنا</a>.
     </p>
   `;
 }
 
-function buildContactBodyHtml({ brandName, origin, adsConfig }) {
-  const waRaw = String(adsConfig?.contactWhatsApp || '').trim();
-  const waDigits = normalizeWhatsAppDigits(waRaw);
-  const waDirectUrl = waDigits
-    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
-        `مرحباً فريق ${brandName}، أود التواصل بخصوص...`
-      )}`
-    : '';
-  const waAdsUrl = waDigits
-    ? `https://wa.me/${waDigits}?text=${encodeURIComponent(
-        `مرحباً، أرغب في الاستفسار عن الإعلان والرعاية على منصة ${brandName}.`
-      )}`
-    : '';
+function renderSocialPlatformCardHtml(item) {
+  return `
+    <a
+      href="${escapeHtmlBasic(item.url)}"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="hp-card"
+      style="padding:14px 16px;flex-direction:row;align-items:center;gap:13px;text-decoration:none;color:inherit;"
+    >
+      <span
+        style="flex-shrink:0;width:44px;height:44px;border-radius:13px;display:inline-flex;align-items:center;justify-content:center;background:var(--hp-bg);border:1px solid var(--hp-border-strong);color:${escapeHtmlBasic(
+          item.accent
+        )};"
+      >
+        ${svgIcon(item.icon, 'hp-ico')}
+      </span>
+      <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:2px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <strong style="font-family:var(--hp-font-heading);font-size:0.94rem;color:var(--hp-ink);">
+            ${escapeHtmlBasic(item.name)}
+          </strong>
+          <span style="color:var(--hp-ink-muted);display:inline-flex;">
+            ${svgIcon('external-link', 'hp-ico hp-ico-xs')}
+          </span>
+        </div>
+        <span dir="ltr" style="font-size:0.8rem;font-weight:700;color:var(--hp-crimson);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+          ${escapeHtmlBasic(item.handle)}
+        </span>
+        <span style="font-size:0.78rem;color:var(--hp-ink-muted);line-height:1.45;">
+          ${escapeHtmlBasic(item.role)}
+        </span>
+      </div>
+    </a>
+  `;
+}
+
+function buildContactBodyHtml({ brandName, origin, contactEmail }) {
+  const editorialMailHref = buildMailtoHref(
+    contactEmail,
+    `مراسلة غرفة الأخبار — ${brandName}`,
+    `مرحباً فريق ${brandName}،\n\nأود التواصل بخصوص:`
+  );
+  const adsMailHref = buildMailtoHref(
+    contactEmail,
+    `استفسار عن الإعلان والرعاية — ${brandName}`,
+    `مرحباً إدارة ${brandName}،\n\nأرغب في الاستفسار عن مساحات الإعلان والرعاية على المنصة.`
+  );
 
   return `
     <p>
-      ترحّب غرفة أخبار وإدارة تحرير <strong>${escapeHtmlBasic(brandName)}</strong> بتواصل القراء والمصادر الميدانية والجهات الرسمية والكتّاب والمعلنين عبر القنوات الرسمية الموضّحة أدناه.
+      ترحّب غرفة أخبار وإدارة تحرير <strong>${escapeHtmlBasic(brandName)}</strong> بتواصل القراء والمصادر الميدانية والجهات الرسمية والكتّاب والمعلنين عبر القنوات الرسمية المعتمدة أدناه.
     </p>
 
-    <div class="hp-grid-2" style="margin-top:6px;">
-      <section class="hp-card" style="padding:18px;gap:10px;">
+    <div
+      class="hp-context-box"
+      style="background:linear-gradient(160deg,#ffffff 0%,#fff7f8 100%);border-color:var(--hp-border-rose);align-items:flex-start;flex-direction:column;gap:6px;"
+    >
+      <span class="hp-chip is-breaking">قنوات التواصل الرسمية المعتمدة فقط</span>
+      <p style="margin:0;font-size:0.92rem;color:var(--hp-ink);line-height:1.72;">
+        ${escapeHtmlBasic(OFFICIAL_CONTACT.policyNotice)}
+      </p>
+    </div>
+
+    <div class="hp-grid-2" style="margin-top:8px;">
+      <section class="hp-card" style="padding:18px;gap:12px;">
         <div class="hp-card-chips">
           <span class="hp-chip is-section">غرفة الأخبار والتحرير</span>
         </div>
-        <h3 style="font-family:var(--hp-font-heading);font-size:1.02rem;font-weight:800;">
+        <h3 style="font-family:var(--hp-font-heading);font-size:1.04rem;font-weight:800;margin:0;">
           الأخبار، البيانات، وطلبات التصحيح
         </h3>
-        <p style="font-size:0.88rem;color:var(--hp-ink-2);line-height:1.7;">
+        <p style="font-size:0.88rem;color:var(--hp-ink-2);line-height:1.7;margin:0;">
           لإرسال البيانات الصحفية، البلاغات الميدانية الموثّقة، مساهمات المقالات، أو طلبات التصحيح وحق الرد على أي مادة منشورة.
         </p>
-        ${
-          waDirectUrl
-            ? `
-              <div style="margin-top:auto;padding-top:6px;">
-                <a class="hp-btn-primary" style="width:100%;" href="${escapeHtmlBasic(
-                  waDirectUrl
-                )}" target="_blank" rel="noopener noreferrer">
-                  ${svgIcon('external-link', 'hp-ico hp-ico-sm')}
-                  <span>مراسلة غرفة الأخبار عبر واتساب</span>
-                </a>
-              </div>
-            `
-            : `
-              <p style="font-size:0.82rem;color:var(--hp-ink-muted);margin-top:auto;">
-                تُحدَّث قناة المراسلة المباشرة من إعدادات المنظومة؛ كما يمكنك متابعة التحديثات عبر خلاصة RSS الرسمية.
-              </p>
-            `
-        }
+        <div style="margin-top:auto;padding-top:6px;display:flex;flex-direction:column;gap:8px;">
+          <a
+            class="hp-btn-primary"
+            style="width:100%;text-decoration:none;"
+            href="${escapeHtmlBasic(OFFICIAL_CONTACT.messengerUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            ${svgIcon('messenger', 'hp-ico hp-ico-sm')}
+            <span>مراسلة عبر فيسبوك ماسنجر</span>
+          </a>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <a
+              class="hp-btn-soft"
+              style="width:100%;text-decoration:none;font-size:0.82rem;padding:0 10px;"
+              href="${escapeHtmlBasic(OFFICIAL_CONTACT.instagramUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ${svgIcon('instagram', 'hp-ico hp-ico-xs')}
+              <span>إنستغرام</span>
+            </a>
+            <a
+              class="hp-btn-soft"
+              style="width:100%;text-decoration:none;font-size:0.82rem;padding:0 10px;"
+              href="${escapeHtmlBasic(editorialMailHref)}"
+            >
+              ${svgIcon('mail', 'hp-ico hp-ico-xs')}
+              <span>البريد الإلكتروني</span>
+            </a>
+          </div>
+        </div>
       </section>
 
-      <section class="hp-card" style="padding:18px;gap:10px;">
+      <section id="ads-contact" class="hp-card" style="padding:18px;gap:12px;">
         <div class="hp-card-chips">
           <span class="hp-chip is-sponsor">الإعلانات والرعاية</span>
         </div>
-        <h3 style="font-family:var(--hp-font-heading);font-size:1.02rem;font-weight:800;">
+        <h3 style="font-family:var(--hp-font-heading);font-size:1.04rem;font-weight:800;margin:0;">
           الشراكات والمساحات الإعلانية
         </h3>
-        <p style="font-size:0.88rem;color:var(--hp-ink-2);line-height:1.7;">
-          للاستفسار عن الرعايات المؤسسية والإعلانات المتوافقة مع معاييرنا التحريرية الواضحة والمفصولة تماماً عن الأخبار.
+        <p style="font-size:0.88rem;color:var(--hp-ink-2);line-height:1.7;margin:0;">
+          للاستفسار عن الرعايات المؤسسية والإعلانات المتوافقة مع معاييرنا التحريرية الواضحة والمفصولة تماماً عن المحتوى الإخباري.
         </p>
-        ${
-          waAdsUrl
-            ? `
-              <div style="margin-top:auto;padding-top:6px;">
-                <a class="hp-btn-soft" style="width:100%;" href="${escapeHtmlBasic(
-                  waAdsUrl
-                )}" target="_blank" rel="noopener noreferrer">
-                  ${svgIcon('external-link', 'hp-ico hp-ico-sm')}
-                  <span>التواصل مع قسم الإعلانات</span>
-                </a>
-              </div>
-            `
-            : ''
-        }
+        <div style="margin-top:auto;padding-top:6px;display:flex;flex-direction:column;gap:8px;">
+          <a
+            class="hp-btn-primary"
+            style="width:100%;text-decoration:none;"
+            href="${escapeHtmlBasic(adsMailHref)}"
+          >
+            ${svgIcon('mail', 'hp-ico hp-ico-sm')}
+            <span>مراسلة قسم الإعلانات بالبريد</span>
+          </a>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <a
+              class="hp-btn-soft"
+              style="width:100%;text-decoration:none;font-size:0.82rem;padding:0 10px;"
+              href="${escapeHtmlBasic(OFFICIAL_CONTACT.messengerUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ${svgIcon('messenger', 'hp-ico hp-ico-xs')}
+              <span>ماسنجر</span>
+            </a>
+            <a
+              class="hp-btn-soft"
+              style="width:100%;text-decoration:none;font-size:0.82rem;padding:0 10px;"
+              href="${escapeHtmlBasic(OFFICIAL_CONTACT.instagramUrl)}"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              ${svgIcon('instagram', 'hp-ico hp-ico-xs')}
+              <span>إنستغرام</span>
+            </a>
+          </div>
+        </div>
       </section>
+    </div>
+
+    <div class="hp-context-box" style="margin-top:4px;flex-wrap:wrap;gap:12px;">
+      <div style="display:flex;align-items:center;gap:11px;min-width:0;flex:1;">
+        <span
+          style="width:40px;height:40px;border-radius:12px;background:var(--hp-rose-50);color:var(--hp-crimson);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;"
+        >
+          ${svgIcon('mail', 'hp-ico hp-ico-sm')}
+        </span>
+        <div style="display:flex;flex-direction:column;gap:2px;min-width:0;">
+          <strong style="font-family:var(--hp-font-heading);font-size:0.9rem;color:var(--hp-ink);">
+            البريد الإلكتروني الرسمي
+          </strong>
+          <a
+            dir="ltr"
+            href="${escapeHtmlBasic(editorialMailHref)}"
+            style="font-size:0.88rem;font-weight:700;color:var(--hp-crimson);word-break:break-all;text-align:right;"
+          >${escapeHtmlBasic(contactEmail)}</a>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <a
+          class="hp-btn-soft"
+          style="height:38px;padding:0 14px;font-size:0.82rem;text-decoration:none;"
+          href="${escapeHtmlBasic(editorialMailHref)}"
+        >
+          ${svgIcon('mail', 'hp-ico hp-ico-xs')}
+          <span>إرسال رسالة</span>
+        </a>
+        <button
+          type="button"
+          class="hp-btn-soft"
+          style="height:38px;padding:0 14px;font-size:0.82rem;"
+          data-hp-copy-url="${escapeHtmlBasic(contactEmail)}"
+        >
+          ${svgIcon('copy', 'hp-ico hp-ico-xs')}
+          <span>نسخ البريد</span>
+        </button>
+      </div>
+    </div>
+
+    <h2 id="official-socials">تابعنا على منصاتنا الرسمية</h2>
+    <p>
+      اضغط على أي منصة أدناه للانتقال مباشرة إلى حساب <strong>${escapeHtmlBasic(brandName)}</strong> الرسمي الموثّق لمتابعة الأخبار العاجلة والتقارير اليومية:
+    </p>
+
+    <div class="hp-grid-2">
+      ${OFFICIAL_SOCIALS.map(renderSocialPlatformCardHtml).join('')}
     </div>
 
     <h2>إرشادات سريعة قبل إرسال خبر أو طلب تصحيح</h2>
@@ -261,9 +385,11 @@ function buildContactBodyHtml({ brandName, origin, adsConfig }) {
         <strong style="font-family:var(--hp-font-heading);font-size:0.92rem;">
           الرابط الرسمي للمنصة
         </strong>
-        <span dir="ltr" style="font-size:0.86rem;color:var(--hp-ink-muted);word-break:break-all;">
-          ${escapeHtmlBasic(origin)}
-        </span>
+        <a
+          dir="ltr"
+          href="${escapeHtmlBasic(origin)}"
+          style="font-size:0.86rem;color:var(--hp-ink-muted);word-break:break-all;text-align:right;"
+        >${escapeHtmlBasic(origin)}</a>
       </div>
       <button type="button" class="hp-btn-soft" data-hp-copy-url="${escapeHtmlBasic(origin)}">
         ${svgIcon('copy', 'hp-ico hp-ico-sm')}
@@ -277,7 +403,7 @@ function buildContactBodyHtml({ brandName, origin, adsConfig }) {
 // 3. العمود الجانبي للتنقل بين الصفحات المؤسسية وروابط الفهرسة
 // =============================================================================
 
-function renderInstitutionalSidebarHtml(activeSlug, brandName) {
+function renderInstitutionalSidebarHtml(activeSlug, brandName, contactEmail) {
   const pagesList = Object.values(INSTITUTIONAL_PAGES);
 
   return `
@@ -309,6 +435,44 @@ function renderInstitutionalSidebarHtml(activeSlug, brandName) {
               `;
             })
             .join('')}
+        </div>
+      </div>
+
+      <div class="hp-wire-panel">
+        <div class="hp-wire-head">
+          <h2 class="hp-wire-title">
+            ${svgIcon('mail', 'hp-ico hp-ico-sm')}
+            <span>تواصل سريع</span>
+          </h2>
+        </div>
+        <div class="hp-wire-list">
+          <a
+            class="hp-wire-item"
+            href="${escapeHtmlBasic(OFFICIAL_CONTACT.messengerUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="hp-wire-item-top">الرسائل الفورية</div>
+            <div class="hp-wire-item-title">فيسبوك ماسنجر</div>
+          </a>
+          <a
+            class="hp-wire-item"
+            href="${escapeHtmlBasic(OFFICIAL_CONTACT.instagramUrl)}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <div class="hp-wire-item-top">الرسائل المباشرة</div>
+            <div class="hp-wire-item-title">إنستغرام (@hujariyapress)</div>
+          </a>
+          <a
+            class="hp-wire-item"
+            href="${escapeHtmlBasic(buildMailtoHref(contactEmail, `تواصل مع ${brandName}`))}"
+          >
+            <div class="hp-wire-item-top">المراسلات والإعلانات</div>
+            <div class="hp-wire-item-title" dir="ltr" style="text-align:right;">
+              ${escapeHtmlBasic(contactEmail)}
+            </div>
+          </a>
         </div>
       </div>
 
@@ -386,7 +550,7 @@ export async function onRequest(context) {
   const activeLives = liveList.filter((l) => l.isLiveNow);
   const breakingPosts = allPosts.filter((p) => p.isBreaking).slice(0, 8);
   const brandName = settings.branding?.brandName || SITE_DEFAULTS.brandName;
-  const tagline = settings.branding?.tagline || SITE_DEFAULTS.tagline;
+  const contactEmail = resolveContactEmail(settings.ads);
 
   const stats = {
     sectionsCount: settings.visibleSections.length,
@@ -399,7 +563,7 @@ export async function onRequest(context) {
   let kickerLabel = 'وثيقة مؤسسية';
 
   if (slug === 'about') {
-    bodyHtml = buildAboutBodyHtml({ brandName, tagline, stats, origin });
+    bodyHtml = buildAboutBodyHtml({ brandName, stats, origin });
     schemaType = 'AboutPage';
     kickerLabel = 'التعريف بالمنصة';
   } else if (slug === 'editorial-policy') {
@@ -414,10 +578,10 @@ export async function onRequest(context) {
     bodyHtml = buildContactBodyHtml({
       brandName,
       origin,
-      adsConfig: settings.ads,
+      contactEmail,
     });
     schemaType = 'ContactPage';
-    kickerLabel = 'التواصل الرسمي';
+    kickerLabel = 'التواصل والمنصات الرسمية';
   }
 
   const canonicalPath = `/page/${pageMeta.slug}`;
@@ -449,7 +613,7 @@ export async function onRequest(context) {
           </div>
         </article>
 
-        ${renderInstitutionalSidebarHtml(slug, brandName)}
+        ${renderInstitutionalSidebarHtml(slug, brandName, contactEmail)}
       </div>
     </div>
   `;
@@ -464,6 +628,7 @@ export async function onRequest(context) {
       inLanguage: 'ar',
       isPartOf: { '@id': `${origin}/#website` },
       about: { '@id': `${origin}/#organization` },
+      ...(slug === 'contact' ? { mainEntity: { '@id': `${origin}/#organization` } } : {}),
     },
   ];
 
