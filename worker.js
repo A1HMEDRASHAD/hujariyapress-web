@@ -37,6 +37,10 @@ export default {
       return new Response('3612f710c39f7893f99a77c88188786d', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
     }
 
+    if (cleanPath === '/yandex_78f019ae1ade4de8.html') {
+      return new Response('<html>\n    <head>\n        <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">\n    </head>\n    <body>Verification: 78f019ae1ade4de8</body>\n</html>', { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+    }
+
     if (cleanPath === '/favicon.ico') {
       return Response.redirect(new URL('/assets/img/logo-mark.svg', url.origin).toString(), 302);
     }
