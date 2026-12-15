@@ -16,7 +16,7 @@ export const SITE_DEFAULTS = Object.freeze({
   twitterHandle: '@hujariyapress',
   defaultAuthorName: 'حجرية برس',
   defaultLogoPath: '/assets/img/logo-mark.svg',
-  defaultOgImagePath: '/assets/img/og-default.svg',
+  defaultOgImagePath: 'https://pub-2dcfd502148d4e73970c604e181b194e.r2.dev/general/2026/12/1797359466168-4e210fe5b08f-og-default.webp',
 });
 
 /**
@@ -214,6 +214,7 @@ export function buildArticlePath(post = {}) {
 
 export function buildAbsoluteUrl(origin, path = '/') {
   const cleanOrigin = String(origin || SITE_DEFAULTS.defaultOrigin).replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(String(path || ''))) return String(path);
   const cleanPath = String(path || '/').startsWith('/') ? String(path) : `/${path}`;
   return `${cleanOrigin}${cleanPath}`;
 }
