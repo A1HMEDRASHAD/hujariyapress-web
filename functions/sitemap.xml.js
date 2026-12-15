@@ -36,12 +36,7 @@ function buildUrlNode({ loc, lastmod = '', changefreq = '', priority = '', image
   if (image && image.url && /^https?:\/\//i.test(image.url)) {
     parts.push('    <image:image>');
     parts.push(`      <image:loc>${escapeXml(image.url)}</image:loc>`);
-    if (image.title) {
-      parts.push(`      <image:title>${escapeXml(image.title.slice(0, 160))}</image:title>`);
-    }
-    if (image.caption) {
-      parts.push(`      <image:caption>${escapeXml(image.caption.slice(0, 220))}</image:caption>`);
-    }
+    // ملاحظة: وسما image:title و image:caption ملغيان من Google ولا يُصدران هنا.
     parts.push('    </image:image>');
   }
 
@@ -63,7 +58,7 @@ export async function onRequest(context) {
 
   const [posts, liveList, dossiers, writers] = await Promise.all([
     getPublishedPosts(runtime, {
-      limit: 300,
+      limit: 150, // متوافق مع وعاء المقالات الموحّد في data.js
       sections: settings.visibleSections,
       waitUntil,
       ttlSeconds: CACHE_TTLS.SITEMAP,
@@ -128,13 +123,7 @@ export async function onRequest(context) {
         lastmod: post.updatedAtIso || post.publishedAtIso,
         changefreq: 'daily',
         priority: post.isPinned || post.isFeatured ? '0.95' : '0.9',
-        image: post.coverImageUrl
-          ? {
-              url: post.coverImageUrl,
-              title: post.title,
-              caption: post.coverImageCaption || post.excerpt,
-            }
-          : null,
+        image: post.coverImageUrl ? { url: post.coverImageUrl } : null,
       })
     );
   }
@@ -147,9 +136,7 @@ export async function onRequest(context) {
         lastmod: live.updatedAtIso,
         changefreq: live.isLiveNow ? 'always' : 'weekly',
         priority: live.isLiveNow ? '0.95' : '0.75',
-        image: live.coverImageUrl
-          ? { url: live.coverImageUrl, title: live.title, caption: live.summary }
-          : null,
+        image: live.coverImageUrl ? { url: live.coverImageUrl } : null,
       })
     );
   }
@@ -162,9 +149,7 @@ export async function onRequest(context) {
         lastmod: dossier.updatedAtIso,
         changefreq: 'daily',
         priority: '0.85',
-        image: dossier.coverImageUrl
-          ? { url: dossier.coverImageUrl, title: dossier.title, caption: dossier.summary }
-          : null,
+        image: dossier.coverImageUrl ? { url: dossier.coverImageUrl } : null,
       })
     );
   }
@@ -193,7 +178,7 @@ export async function onRequest(context) {
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.0">',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
     ...nodes,
     '</urlset>',
     '',

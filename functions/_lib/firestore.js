@@ -1,5 +1,6 @@
 // =============================================================================
-// موصّل Firestore REST عالي السرعة مع التخزين الطرفي (Cloudflare Edge Cache)
+// موصّل Firestore REST عالي السرعة مع تخزين طرفي (Edge Cache) وذاكرة عملية (L1)
+// وحماية من استنزاف الحصة: رجوع لآخر نسخة ناجحة وقاطع مؤقت عند خطأ 429
 // موقع «حجرية برس» العام — يعمل مباشرة على Cloudflare Pages Functions دون SDK ثقيل
 // =============================================================================
 
@@ -184,6 +185,64 @@ function writeToEdgeCache(cacheKey, payload, ttlSeconds, waitUntil = null) {
   }
 }
 
+// -----------------------------------------------------------------------------
+// ذاكرة L1 داخل العملية + قاطع حماية الحصة (429)
+// caches.default محلي لكل مركز بيانات ويُتجاهل على *.pages.dev و*.workers.dev،
+// فتغطي L1 هذه الفجوات داخل عمر نسخة الـ Worker الواحدة، وتحتفظ بآخر نسخة
+// ناجحة للرجوع إليها عند الفشل بدل إفراغ الصفحة أو ضرب Firestore بلا توقف.
+// -----------------------------------------------------------------------------
+const L1_MAX_ENTRIES = 256;
+const QUOTA_CIRCUIT_MS = 60_000;
+const l1Cache = new Map(); // cacheKey -> { payload, expiresAt }
+let quotaBlockedUntil = 0;
+
+function readFreshFromL1(cacheKey) {
+  const entry = l1Cache.get(cacheKey);
+  if (!entry || entry.expiresAt <= Date.now()) return undefined;
+  return entry.payload;
+}
+
+function readStaleFromL1(cacheKey) {
+  const entry = l1Cache.get(cacheKey);
+  return entry ? entry.payload : undefined;
+}
+
+function writeToL1(cacheKey, payload, ttlSeconds) {
+  const ttl = Math.max(0, Number(ttlSeconds) || 0);
+  if (ttl <= 0) return;
+  if (!l1Cache.has(cacheKey) && l1Cache.size >= L1_MAX_ENTRIES) {
+    // إخلاء الأقدم إدخالاً حتى لا تنمو الذاكرة بلا حد
+    l1Cache.delete(l1Cache.keys().next().value);
+  }
+  l1Cache.set(cacheKey, { payload, expiresAt: Date.now() + ttl * 1000 });
+}
+
+function isQuotaCircuitOpen() {
+  return Date.now() < quotaBlockedUntil;
+}
+
+function tripQuotaCircuit() {
+  quotaBlockedUntil = Date.now() + QUOTA_CIRCUIT_MS;
+}
+
+/** قراءة طازجة: L1 أولاً ثم الكاش الطرفي، مع ترقية نتيجة الكاش الطرفي إلى L1. */
+async function readFreshCachedPayload(cacheKey, ttlSeconds) {
+  const fromL1 = readFreshFromL1(cacheKey);
+  if (fromL1 !== undefined) return fromL1;
+  const fromEdge = await readFromEdgeCache(cacheKey);
+  if (fromEdge !== undefined) {
+    writeToL1(cacheKey, fromEdge, ttlSeconds);
+    return fromEdge;
+  }
+  return undefined;
+}
+
+/** كتابة مزدوجة: L1 + الكاش الطرفي. */
+function writeCachedPayload(cacheKey, payload, ttlSeconds, waitUntil = null) {
+  writeToL1(cacheKey, payload, ttlSeconds);
+  writeToEdgeCache(cacheKey, payload, ttlSeconds, waitUntil);
+}
+
 async function fetchJsonWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -217,9 +276,13 @@ export async function getFirestoreDoc(
 
   const cacheKey = `doc:${projectId}:${cleanPath}`;
   if (!bypassCache && ttlSeconds > 0) {
-    const cached = await readFromEdgeCache(cacheKey);
+    const cached = await readFreshCachedPayload(cacheKey, ttlSeconds);
     if (cached !== undefined) {
       return cached.found ? cached.doc : null;
+    }
+    if (isQuotaCircuitOpen()) {
+      const stale = readStaleFromL1(cacheKey);
+      return stale !== undefined && stale.found ? stale.doc : null;
     }
   }
 
@@ -235,21 +298,24 @@ export async function getFirestoreDoc(
     });
 
     if (res.status === 404) {
-      writeToEdgeCache(cacheKey, { found: false, doc: null }, Math.min(ttlSeconds, 30), waitUntil);
+      writeCachedPayload(cacheKey, { found: false, doc: null }, Math.min(ttlSeconds, 30), waitUntil);
       return null;
     }
     if (!res.ok) {
-      return null;
+      if (res.status === 429) tripQuotaCircuit();
+      const stale = readStaleFromL1(cacheKey);
+      return stale !== undefined && stale.found ? stale.doc : null;
     }
 
     const raw = await res.json();
     const decoded = decodeFirestoreDocument(raw);
     if (decoded) {
-      writeToEdgeCache(cacheKey, { found: true, doc: decoded }, ttlSeconds, waitUntil);
+      writeCachedPayload(cacheKey, { found: true, doc: decoded }, ttlSeconds, waitUntil);
     }
     return decoded;
   } catch {
-    return null;
+    const stale = readStaleFromL1(cacheKey);
+    return stale !== undefined && stale.found ? stale.doc : null;
   }
 }
 
@@ -270,9 +336,13 @@ export async function listFirestoreCollection(
   const cacheKey = `col:${projectId}:${cleanPath}:${limit}:${orderBy}`;
 
   if (!bypassCache && ttlSeconds > 0) {
-    const cached = await readFromEdgeCache(cacheKey);
+    const cached = await readFreshCachedPayload(cacheKey, ttlSeconds);
     if (cached !== undefined && Array.isArray(cached.items)) {
       return cached.items;
+    }
+    if (isQuotaCircuitOpen()) {
+      const stale = readStaleFromL1(cacheKey);
+      return stale !== undefined && Array.isArray(stale.items) ? stale.items : [];
     }
   }
 
@@ -292,17 +362,20 @@ export async function listFirestoreCollection(
     });
 
     if (!res.ok) {
-      return [];
+      if (res.status === 429) tripQuotaCircuit();
+      const stale = readStaleFromL1(cacheKey);
+      return stale !== undefined && Array.isArray(stale.items) ? stale.items : [];
     }
 
     const json = await res.json();
     const docs = Array.isArray(json.documents) ? json.documents : [];
     const items = docs.map((d) => decodeFirestoreDocument(d)).filter(Boolean);
 
-    writeToEdgeCache(cacheKey, { items }, ttlSeconds, waitUntil);
+    writeCachedPayload(cacheKey, { items }, ttlSeconds, waitUntil);
     return items;
   } catch {
-    return [];
+    const stale = readStaleFromL1(cacheKey);
+    return stale !== undefined && Array.isArray(stale.items) ? stale.items : [];
   }
 }
 
@@ -323,9 +396,13 @@ export async function runFirestoreQuery(
   const cacheKey = `qry:${projectId}:${cleanParent}:${bodyString}`;
 
   if (!bypassCache && ttlSeconds > 0) {
-    const cached = await readFromEdgeCache(cacheKey);
+    const cached = await readFreshCachedPayload(cacheKey, ttlSeconds);
     if (cached !== undefined && Array.isArray(cached.items)) {
       return cached.items;
+    }
+    if (isQuotaCircuitOpen()) {
+      const stale = readStaleFromL1(cacheKey);
+      return stale !== undefined && Array.isArray(stale.items) ? stale.items : [];
     }
   }
 
@@ -349,7 +426,9 @@ export async function runFirestoreQuery(
     });
 
     if (!res.ok) {
-      return [];
+      if (res.status === 429) tripQuotaCircuit();
+      const stale = readStaleFromL1(cacheKey);
+      return stale !== undefined && Array.isArray(stale.items) ? stale.items : [];
     }
 
     const rows = await res.json();
@@ -359,10 +438,11 @@ export async function runFirestoreQuery(
       .map((row) => (row && row.document ? decodeFirestoreDocument(row.document) : null))
       .filter(Boolean);
 
-    writeToEdgeCache(cacheKey, { items }, ttlSeconds, waitUntil);
+    writeCachedPayload(cacheKey, { items }, ttlSeconds, waitUntil);
     return items;
   } catch {
-    return [];
+    const stale = readStaleFromL1(cacheKey);
+    return stale !== undefined && Array.isArray(stale.items) ? stale.items : [];
   }
 }
 
