@@ -62,11 +62,6 @@ export async function onRequest(context) {
       '    </news:news>',
     ];
 
-    if (post.coverImageUrl && /^https?:\/\//i.test(post.coverImageUrl)) {
-      lines.push('    <image:image>');
-      lines.push(`      <image:loc>${escapeXml(post.coverImageUrl)}</image:loc>`);
-      lines.push('    </image:image>');
-    }
 
     lines.push('  </url>');
     return lines.join('\n');
@@ -74,7 +69,7 @@ export async function onRequest(context) {
 
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">',
     ...nodes,
     '</urlset>',
     '',
