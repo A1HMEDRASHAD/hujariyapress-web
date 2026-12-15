@@ -368,23 +368,33 @@ function sortPublicPosts(posts = []) {
 }
 
 /**
+ * حجم وعاء المقالات الموحّد: استعلام واحد تتشاركه الرئيسية وRSS وsitemap والقضايا،
+ * بدل استعلام منفصل لكل حدّ (120/50/300/180) كان يضرب Firestore وحصته مراراً.
+ */
+const UNIFIED_POSTS_POOL_LIMIT = 150;
+
+/**
  * جلب قائمة المنشورات المنشورة للواجهة الرئيسية والأقسام وخرائط الفهرسة.
  * استعلام بحقل واحد (status == 'published') لتجنّب اشتراط فهارس مركّبة في Firestore.
+ * ملاحظة: يُجلب الوعاء الموحّد دائماً (150) ثم يُقتطع محلياً بالحد المطلوب،
+ * فمن يطلب أكثر من 150 يحصل على 150 كحد أقصى حمايةً لحصة القراءة.
  */
 export async function getPublishedPosts(
   runtime,
   { limit = 160, sections = DEFAULT_SECTIONS, waitUntil = null, ttlSeconds = CACHE_TTLS.HOME_LIST } = {}
 ) {
   const safeLimit = Math.max(10, Math.min(300, Number(limit) || 160));
+  // مدة موحّدة للوعاء حتى لا تتنافس الصفحات على إعادة ملئه بمدد مختلفة.
+  const poolTtlSeconds = Math.max(Number(ttlSeconds) || 0, CACHE_TTLS.HOME_LIST);
 
   const docs = await runFirestoreQuery(
     runtime.projectId,
     {
       from: [{ collectionId: 'posts' }],
       where: buildFieldFilter('status', 'EQUAL', 'published'),
-      limit: safeLimit,
+      limit: UNIFIED_POSTS_POOL_LIMIT,
     },
-    { ttlSeconds, waitUntil }
+    { ttlSeconds: poolTtlSeconds, waitUntil }
   );
 
   const normalized = [];
@@ -393,7 +403,7 @@ export async function getPublishedPosts(
     if (post) normalized.push(post);
   }
 
-  return sortPublicPosts(normalized);
+  return sortPublicPosts(normalized).slice(0, safeLimit);
 }
 
 /**
