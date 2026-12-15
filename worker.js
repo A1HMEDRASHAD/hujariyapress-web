@@ -32,6 +32,11 @@ export default {
     const rawPath = url.pathname || '/';
     const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : '/';
 
+
+    if (cleanPath === '/3612f710c39f7893f99a77c88188786d.txt') {
+      return new Response('3612f710c39f7893f99a77c88188786d', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=86400' } });
+    }
+
     if (cleanPath === '/favicon.ico') {
       return Response.redirect(new URL('/assets/img/logo-mark.svg', url.origin).toString(), 302);
     }
